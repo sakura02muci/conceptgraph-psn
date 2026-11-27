@@ -1,0 +1,13 @@
+{
+  "base_url": "https://YOUR_PROVIDER/v1",
+  "api_key": "",
+  "model": "YOUR_VISION_LANGUAGE_MODEL",
+  "timeout_s": null,
+  "max_tokens": null,
+  "json_mode": false,
+  "max_retries": null,
+  "reasoning": null,
+  "retry_backoff_s": 1.5,
+  "token_param": "max_tokens",
+  "user_agent": "conceptgraph-psn/0.1"
+}

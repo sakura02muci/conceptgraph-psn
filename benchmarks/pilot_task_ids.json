@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "source": "psn_uav_research/experiments/validation_20261020/id_close10.json",
+  "selection_note": "Frozen IDs from the existing 10-task close-range validation slice. This is an integration pilot, not a statistically powered benchmark; most tasks share N_Island_0 and target categories are imbalanced.",
+  "task_ids": ["173", "174", "145", "146", "139", "140", "14", "161", "162", "195"]
+}

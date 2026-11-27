@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "selection_note": "Original fixed random 10-task cohort, frozen on 2026-11-06; do not replace with a diagnostic subset.",
+  "selection_seed": 20261106,
+  "task_count": 10,
+  "task_ids": ["24", "45", "68", "120", "3", "166", "207", "142", "5", "12"],
+  "task_file": "/DATA/DATANAS1/AerialDojo/SemanticOGS/ID_TESTS/1_BaseTasks/N_Island_0_B_Test/Task.json",
+  "action_budget": 100,
+  "map_root": "/DATA/DATANAS1/UE_EXE/new_maps"
+}
