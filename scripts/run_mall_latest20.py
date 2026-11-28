@@ -37,7 +37,7 @@ def manifest_ids(manifest):
     return list(map(str, manifest.get("task_ids") or [task["episode_id"] for task in manifest.get("tasks", [])]))
 
 
-def freeze(run, previous, seed, gpus):
+def freeze(run, previous, seed, gpus, *, fresh_high_max_distance_m=10., extra_history=()):
     if (run / "manifest.json").exists():
         raise SystemExit("Existing manifest is frozen")
     if len(gpus) != len(set(gpus)):
@@ -46,7 +46,8 @@ def freeze(run, previous, seed, gpus):
         raise SystemExit("Previous batch is not final")
     previous_ids = set(manifest_ids(read(previous)))
     sources = sorted((ROOT / "experiments").glob("u_mall0_*/manifest.json"))
-    excluded = previous_ids | {task_id for path in sources for task_id in manifest_ids(read(path))}
+    excluded = previous_ids | set(extra_history) | {
+        task_id for path in sources for task_id in manifest_ids(read(path))}
     semantic = DATA / "SemanticOGS" / SPLIT
     official = DATA / "ImageOGS" / SPLIT
     references = {str(task["episode_id"]): task for task in load_task_file(official)}
@@ -55,13 +56,15 @@ def freeze(run, previous, seed, gpus):
         start = task["start_pose"]["start_position"]
         goal = task["goal_pose"]["goal_position"]
         distance, gap = math.dist(start, goal), abs(goal[2] - start[2])
-        if task["map_name"] == "U_Mall_0" and str(task["used-in-train"]) == "0" and 3 < distance <= 10:
+        if task["map_name"] == "U_Mall_0" and str(task["used-in-train"]) == "0" and distance > 3:
             records[str(task["episode_id"])] = (task, distance, gap)
     rng = random.Random(seed)
     samples = []
     for cohort, pool in (("repeat", previous_ids), ("fresh", records.keys() - excluded)):
         for high in (True, False):
-            eligible = sorted(task_id for task_id in pool & records.keys() if (records[task_id][2] > 3) == high)
+            limit = fresh_high_max_distance_m if cohort == "fresh" and high else 10.
+            eligible = sorted(task_id for task_id in pool & records.keys()
+                              if (records[task_id][2] > 3) == high and records[task_id][1] <= limit)
             if len(eligible) < 5:
                 raise SystemExit(f"Not enough {cohort} tasks in height stratum {high}")
             samples.extend((task_id, cohort) for task_id in rng.sample(eligible, 5))
@@ -88,12 +91,13 @@ def freeze(run, previous, seed, gpus):
     for worker in workers:
         save(run / f"worker_{worker['worker']}.json", {"task_ids": worker["task_ids"]})
     model = read(CONFIG)["model"]
-    paths = [*SOURCES, semantic, official, SCENE, run / "tasks.json",
+    paths = [*SOURCES, ROOT / "src/cgpsn/agent.py", semantic, official, SCENE, run / "tasks.json",
              *(run / f"worker_{worker['worker']}.json" for worker in workers)]
     save(run / "manifest.json", dict(created_at_beijing=datetime.now(BEIJING).isoformat(), map="U_Mall_0",
          previous_manifest=str(previous), previous_manifest_sha256=sha(previous), seed=seed,
          exclusion_sources=[str(path.relative_to(ROOT)) for path in sources], excluded_ids=sorted(excluded),
          task_ids=ids, tasks=catalog, workers=workers, planned=20, action_budget=100, max_decisions=100,
+         fresh_high_max_distance_m=fresh_high_max_distance_m,
          success_radius_m=3., model=model, model_config_sha256=sha(CONFIG), flags=FLAGS,
          source_sha256={str(path): sha(path) for path in paths}))
 

@@ -1985,20 +1985,14 @@ def main() -> None:
             if live_confirmation:
                 grounder.refresh(current, len(actions))
                 visual_result, can_stop = live_confirmation.update(current, len(actions))
-                anchor = live_confirmation.anchor
                 confirmation_action = ("stop", None) if can_stop else None
+                confirmation_reason = "corroborated_visual_stop" if can_stop else None
                 clearance = max(.4, args.sweep_body_radius)
                 reacquire = None
-                if anchor and not can_stop:
-                    confirmation_action = live_confirmation.viewpoint_step(
-                        first_step_checks(args.confirm_clearance_reserve), current["pose"], clearance)
-                    if confirmation_action is None and not anchor["looked"]:
-                        anchor["looked"] = True
-                        center = anchor["center"]
-                        confirmation_action = turn_toward(yaw_now(), center[0] - current["pose"][0],
-                                                          center[1] - current["pose"][1])
-                    if confirmation_action is None:
-                        live_confirmation.anchor = None
+                if live_confirmation.anchor and not can_stop:
+                    confirmation_action, confirmation_reason = live_confirmation.second_view_step(
+                        first_step_checks(args.confirm_clearance_reserve), current["pose"], yaw_now(),
+                        clearance, visual_result, len(actions))
                 if confirmation_action is None and altitude_approach:
                     approach = altitude_approach.propose(
                         visual_result, current["raw"], current["pose"], len(actions),
@@ -2032,10 +2026,10 @@ def main() -> None:
                         first_step_checks(args.confirm_clearance_reserve), current["pose"], yaw_now(), len(actions), clearance)
                     if reacquire:
                         confirmation_action = reacquire[0]
+                        confirmation_reason = "bounded_target_reacquisition"
                 if confirmation_action:
                     profile = agent.skills.get("confirm_target")
-                    reason = ("bounded_target_reacquisition" if reacquire else
-                              "corroborated_visual_stop" if can_stop else "bounded_second_view")
+                    reason = confirmation_reason
                     decision2 = aux_decision(profile, reason, None)
                     view2 = agent.memory.view(current["graph"], current["pose"], task_text)
                     before = len(actions)
@@ -2044,7 +2038,7 @@ def main() -> None:
                     decision_map_audit.append(_decision_map_snapshot(decision2, view2))
                     progress_tracker.active_key = None
                     confirmation_envelope = None if can_stop else {
-                        "target_center": reacquire[1]["center"] if reacquire else anchor["center"],
+                        "target_center": reacquire[1]["center"] if reacquire else live_confirmation.anchor["center"],
                         "target_standoff_m": max(1., clearance) if reacquire else clearance}
                     take_action(*confirmation_action)
                     acted = len(actions) > before
@@ -2054,8 +2048,8 @@ def main() -> None:
                         reacquire[1]["executed"] = acted
                         if not acted:
                             live_confirmation.release_match(before, "action_blocked")
-                    if not acted:
-                        live_confirmation.anchor = None
+                    if not acted and live_confirmation.anchor:
+                        live_confirmation.release_anchor(current["pose"], before, "action_blocked")
                     outcomes.append({"skill": "confirm_target", "execution_reason": reason if acted else "action_blocked",
                                      "success": bool(can_stop and acted), "arrived": False,
                                      "collision": bool(info.get("collision")), "task_success": bool(info.get("success")),
@@ -2496,6 +2490,7 @@ def main() -> None:
             "observation_audit": observation_audit,
             **({"llm_grounding_audit": grounder.audit} if grounder else {}),
             **({"llm_confirmation_audit": live_confirmation.audit} if live_confirmation else {}),
+            **({"second_view_audit": live_confirmation.second_view_audit} if live_confirmation else {}),
             **({"target_reacquisition_audit": live_confirmation.reacquisition_audit}
                if live_confirmation and args.target_reacquisition else {}),
             **({"target_altitude_approach_audit": altitude_approach.audit} if altitude_approach else {}),
@@ -2666,6 +2661,7 @@ def main() -> None:
             "decision_map_audit": decision_map_audit, "observation_audit": observation_audit,
             **({"llm_grounding_audit": grounder.audit} if grounder else {}),
             **({"llm_confirmation_audit": live_confirmation.audit} if live_confirmation else {}),
+            **({"second_view_audit": live_confirmation.second_view_audit} if live_confirmation else {}),
             **({"target_reacquisition_audit": live_confirmation.reacquisition_audit}
                if live_confirmation and args.target_reacquisition else {}),
             **({"target_altitude_approach_audit": altitude_approach.audit} if altitude_approach else {}),

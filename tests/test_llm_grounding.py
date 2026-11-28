@@ -1,4 +1,5 @@
 import json
+import math
 import sys
 from types import SimpleNamespace
 
@@ -278,3 +279,50 @@ def test_target_reacquisition_bounds_motion_and_requires_fresh_stop_evidence():
     assert live.update(obs(7, None, (0., 1., 0.)), 7) == (None, False)
     assert live.reacquisition_step(checks, (0., 0., 0.), 0., 7, .4) is None  # no blind approach inside 3 m
     assert live.update(obs(8, [2., 0., 0.], (0., 1., 0.)), 8)[1] is True
+
+
+def test_second_view_reacquires_briefly_and_requires_a_fresh_localized_match():
+    live = LiveTargetConfirmation(None, "find the sign")
+    center = [2., 0., 0.]
+    origin = [0., 0., 0.]
+    match = {"verdict": "matches", "distance_m": 2., "measured_center": center}
+    live.update({"pose": origin, "llm_visual_crop": {"image": "crop"},
+                 "llm_visual_verification": match}, 0)
+    result, stop = live.update({"pose": origin}, 1)
+    assert not stop and live.second_view_audit[-1]["reason"] == "missing_crop"
+    action, reason = live.second_view_step([], origin, .5, .4, result, 1)
+    assert action[0] == "rotl" and reason == "bounded_second_view_reacquisition"
+    assert live.anchor["start"] == 0
+    moved = [0., .75, 0.]
+    unknown_depth = {"verdict": "matches", "distance_m": None, "measured_center": None}
+    assert not live.update({"pose": moved, "llm_visual_crop": {"image": "crop"},
+                            "llm_visual_verification": unknown_depth}, 2)[1]
+    assert live.second_view_audit[-1]["reason"] == "missing_depth"
+    fresh = {"verdict": "matches", "distance_m": math.dist(moved, center), "measured_center": center}
+    assert live.update({"pose": moved, "llm_visual_crop": {"image": "crop"},
+                        "llm_visual_verification": fresh}, 3)[1]
+
+
+def test_second_view_retry_requires_distinct_pose_and_is_bounded():
+    live = LiveTargetConfirmation(None, "find the sign")
+    center = [2., 0., 0.]
+
+    def update(step, pose):
+        frame = {"pose": pose, "llm_visual_crop": {"image": "crop"},
+                 "llm_visual_verification": {"verdict": "matches", "measured_center": center,
+                                             "distance_m": math.dist(pose, center)}}
+        return live.update(frame, step)
+
+    update(0, [0., 0., 0.])
+    assert live.second_view_step([], [0., 0., 0.], 0., .4, None, 0) == (None, None)
+    assert live.anchor is None and live.second_view_audit[-1]["reason"] == "no_safe_second_view"
+    update(1, [.25, 0., 0.])
+    assert live.anchor is None
+    update(2, [.5, 0., 0.])
+    assert live.anchor["start"] == 2 and live.second_view_audit[-1]["retry"]
+    for step, yaw in ((3, .5), (4, 0.)):
+        checks = [{"action": "right", "step_m": .25, "heading": math.pi / 2}]
+        assert live.second_view_step(checks, [.5, 0., 0.], yaw, .4, None, step)[0]
+    assert live.second_view_step(checks, [.5, 0., 0.], 0., .4, None, 5) == (None, None)
+    update(6, [1.25, 0., 0.])
+    assert live.anchor is None
