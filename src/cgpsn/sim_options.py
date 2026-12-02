@@ -110,6 +110,9 @@ def add_simulation_options(parser: ArgumentParser) -> None:
                         help="check for a measured first step before each initial turn; take at most two")
     parser.add_argument("--bounded-unknown-probes", action="store_true",
                         help="allow fresh-depth-checked 0.25 m horizontal probes when the local map is unknown")
+    parser.add_argument("--layered-grid", action="store_true", help="attach height-layered occupancy to graph inspections")
+    parser.add_argument("--egocentric-graph", action="store_true",
+                        help="express inspected graph objects and waypoints relative to the UAV heading")
     parser.add_argument(
         "--no-graph-memory", action="store_true",
         help="ablation: rebuild semantic candidates from the current observation and disable global-graph inspection",

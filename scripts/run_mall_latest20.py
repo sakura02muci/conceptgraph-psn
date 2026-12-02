@@ -21,6 +21,7 @@ SOURCES = [ROOT / path for path in (
     "scripts/run_pilot_eval.py", "scripts/run_sim_smoke.py", "src/cgpsn/first_step_navigation.py",
     "src/cgpsn/navigation_skills.py", "src/cgpsn/sim_options.py", "src/cgpsn/llm_grounding.py",
     "src/cgpsn/llm_confirmation.py", "src/cgpsn/sim_clearance.py", "src/cgpsn/active_navigation.py",
+    "src/cgpsn/planner.py", "src/cgpsn/motion.py", "src/cgpsn/navigation_map.py",
 )]
 FLAGS = ["--active-stop", "--multiview-observation", "--first-step-skills", "--first-step-max-m", "1",
          "--adaptive-bootstrap-scan", "--bounded-unknown-probes", "--use-target-image",
@@ -37,7 +38,8 @@ def manifest_ids(manifest):
     return list(map(str, manifest.get("task_ids") or [task["episode_id"] for task in manifest.get("tasks", [])]))
 
 
-def freeze(run, previous, seed, gpus, *, fresh_high_max_distance_m=10., extra_history=()):
+def freeze(run, previous, seed, gpus, *, fresh_high_max_distance_m=10., extra_history=(),
+           egocentric_graph=False, layered_grid=False):
     if (run / "manifest.json").exists():
         raise SystemExit("Existing manifest is frozen")
     if len(gpus) != len(set(gpus)):
@@ -93,12 +95,16 @@ def freeze(run, previous, seed, gpus, *, fresh_high_max_distance_m=10., extra_hi
     model = read(CONFIG)["model"]
     paths = [*SOURCES, ROOT / "src/cgpsn/agent.py", semantic, official, SCENE, run / "tasks.json",
              *(run / f"worker_{worker['worker']}.json" for worker in workers)]
+    if layered_grid:
+        paths.extend(ROOT / path for path in ("src/cgpsn/layered_grid.py", "src/cgpsn/sim_routes.py",
+                                              "src/conceptgraphs_uav/free_space_map.py"))
     save(run / "manifest.json", dict(created_at_beijing=datetime.now(BEIJING).isoformat(), map="U_Mall_0",
          previous_manifest=str(previous), previous_manifest_sha256=sha(previous), seed=seed,
          exclusion_sources=[str(path.relative_to(ROOT)) for path in sources], excluded_ids=sorted(excluded),
          task_ids=ids, tasks=catalog, workers=workers, planned=20, action_budget=100, max_decisions=100,
          fresh_high_max_distance_m=fresh_high_max_distance_m,
-         success_radius_m=3., model=model, model_config_sha256=sha(CONFIG), flags=FLAGS,
+         success_radius_m=3., model=model, model_config_sha256=sha(CONFIG),
+         flags=[*FLAGS, *(["--egocentric-graph"] if egocentric_graph else []), *(["--layered-grid"] if layered_grid else [])],
          source_sha256={str(path): sha(path) for path in paths}))
 
 
@@ -123,6 +129,8 @@ def record(task, path, manifest):
     assert config["first_step_max_m"] == 1. and config["vertical_max_step_m"] == .5
     assert config["target_altitude_approach"] and config["active_stop"] and config["llm_visual_grounding"]
     assert config["model_config_sha256"] == manifest["model_config_sha256"]
+    assert config.get("layered_grid", False) == ("--layered-grid" in manifest["flags"])
+    assert config.get("egocentric_graph", False) == ("--egocentric-graph" in manifest["flags"])
     assert policy["horizontal_depth_gate_enabled"] and policy["sweep_guard_enabled"]
     assert policy["target_image_sha256"] == task["image_sha256"]
     trace, outcome = episode["action_trace"], episode["evaluation"]
@@ -192,11 +200,14 @@ def main():
     parser.add_argument("--seed", type=int, default=2026111903)
     parser.add_argument("--gpus", nargs="+", type=int, default=[4, 3, 1])
     parser.add_argument("--worker", type=int, default=0)
+    parser.add_argument("--layered-grid", action="store_true")
+    parser.add_argument("--egocentric-graph", action="store_true", help="freeze with the UAV-relative graph format")
     args = parser.parse_args()
     if args.mode == "freeze":
         if args.previous is None:
             parser.error("freeze requires --previous")
-        freeze(args.run.resolve(), args.previous.resolve(), args.seed, args.gpus)
+        freeze(args.run.resolve(), args.previous.resolve(), args.seed, args.gpus,
+               egocentric_graph=args.egocentric_graph, layered_grid=args.layered_grid)
     elif args.mode == "check":
         check(args.run.resolve(), args.worker)
     else:

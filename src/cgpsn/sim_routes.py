@@ -11,7 +11,7 @@ from .camera_rig import camera_offsets_body
 from .motion import yaw_from_quaternion_xyzw
 
 
-def _integrate_local_space(local_space: LocalFreeSpaceMap, current: Mapping[str, Any]) -> None:
+def _integrate_local_space(local_space: LocalFreeSpaceMap, current: Mapping[str, Any], layered_grid=None) -> None:
     """Fuse available front/side/down depth images into the local map."""
     raw = current.get("raw", {})
     depth_values = raw.get("depth") or []
@@ -27,6 +27,8 @@ def _integrate_local_space(local_space: LocalFreeSpaceMap, current: Mapping[str,
     quaternion = state.get("orientation", state.get("quaternionr", []))
     try:
         yaw = yaw_from_quaternion_xyzw(quaternion)
+        if layered_grid is not None:
+            layered_grid.integrate(depth_images, current["pose"], yaw, camera_offsets_body(raw))
         local_space.integrate(
             depth_images, current["pose"], yaw,
             camera_offsets_body=camera_offsets_body(raw),

@@ -454,8 +454,18 @@ def main() -> None:
         args.model_config,
         online_reward_feedback_enabled=reward_feedback_enabled,
     )
+    layered_grid = None
+    if args.layered_grid:
+        from cgpsn.layered_grid import LayeredGrid
+        layered_grid = LayeredGrid(
+            args.output.parent / "grid_views" / args.output.stem,
+            resolution_m=args.local_map_resolution, max_range_m=args.local_map_max_range,
+            body_radius_m=max(args.local_map_body_radius, args.sweep_body_radius),
+            body_half_height_m=args.horizontal_body_half_height,
+        )
     planner = RetryingPlanner(JsonLLMPlanner(
-        request_client, allow_global_graph=not args.no_graph_memory
+        request_client, allow_global_graph=not args.no_graph_memory,
+        egocentric_graph=args.egocentric_graph, layered_grid=layered_grid,
     ))
     target_verifier = VisualTargetVerifier(request_client)
     memory, skills = GlobalMapMemory(
@@ -723,7 +733,7 @@ def main() -> None:
         current = observe(raw, 0)
         active_explorer = ActiveExplorer(current["pose"], radius_m=args.sweep_body_radius,
                                          half_height_m=args.horizontal_body_half_height)
-        _integrate_local_space(local_space, current)
+        _integrate_local_space(local_space, current, layered_grid)
         # Startup always executes this scan. Record it explicitly rather than
         # asking the LLM for an unrelated skill and then executing a scan under
         # that skill's name. Model-selected skills run in the executor below.
@@ -800,7 +810,7 @@ def main() -> None:
             if not scan_success or len(actions) >= args.max_actions:
                 break
             current = observe(raw, len(actions))
-            _integrate_local_space(local_space, current)
+            _integrate_local_space(local_space, current, layered_grid)
         agent.record_outcome(decision, success=scan_success,
                              collision=bool(info.get("collision")),
                              reward=feedback_reward(outcome_reward(
@@ -930,7 +940,7 @@ def main() -> None:
                     local_space=local_space,
                 )
             current = observe(raw, len(actions))
-            _integrate_local_space(local_space, current)
+            _integrate_local_space(local_space, current, layered_grid)
             after_pose = list(current["pose"])
             if args.success_first_skills and math.dist(before_pose, after_pose) > .1:
                 active_explorer.record(after_pose)
@@ -2535,6 +2545,8 @@ def main() -> None:
                 "horizontal_depth_gate_enabled": not args.disable_horizontal_depth_gate,
                 "sweep_guard_enabled": not args.disable_sweep_guard,
                 "no_graph_memory": args.no_graph_memory,
+                **({"egocentric_graph": True} if args.egocentric_graph else {}),
+                **({"layered_grid": True} if args.layered_grid else {}),
                 "local_map_resolution_m": args.local_map_resolution,
                 "local_map_max_range_m": args.local_map_max_range,
                 "local_map_body_radius_m": args.local_map_body_radius,

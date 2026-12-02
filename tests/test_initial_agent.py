@@ -732,6 +732,47 @@ class InitialAgentTests(unittest.TestCase):
         self.assertIn("graph_stats", requests[1]["map"])
         self.assertNotIn("metadata", requests[1]["map"]["objects"][0])
 
+    def test_inspected_graph_uses_current_heading_and_up_positive_height(self):
+        requests = []
+        responses = iter(['{"skill":"inspect_global_graph"}', '{"skill":"reobserve_scan"}'])
+        planner = JsonLLMPlanner(lambda payload: (requests.append(payload) or next(responses)),
+                                 egocentric_graph=True)
+        graph = graph_with("chair")
+        graph["nodes"][0]["centroid"] = [8., 8., -2.]
+        view = GlobalMapMemory().view(graph, [5., 4., 0.], "find chair")
+        view.regions[0]["waypoint"] = [4., 2., 1.]
+        planner.set_observation({"state": {"orientation": [0, 0, 0, 1]}})
+        planner.choose("find chair", view)
+        planner.set_observation({"state": {"orientation": [0, 0, math.sqrt(.5), math.sqrt(.5)]}})
+        planner.choose("find chair", view)
+
+        self.assertNotIn("map", requests[0])
+        self.assertEqual(requests[0]["navigation_options"], requests[1]["navigation_options"])
+        summary = requests[1]["map"]
+        self.assertEqual(summary["objects"][0]["id"], "node_1")
+        self.assertEqual(summary["objects"][0]["relative_location"], {
+            "forward_m": 4., "right_m": -3., "up_m": 2., "bearing_deg": -36.9,
+            "horizontal_distance_m": 5., "distance_3d_m": 5.39,
+        })
+        waypoint = summary["regions"][0]["relative_location"]
+        self.assertEqual((waypoint["forward_m"], waypoint["right_m"], waypoint["up_m"]), (-2., 1., -1.))
+        self.assertEqual(view.regions[0]["waypoint"], [4., 2., 1.])
+        self.assertIn("navigation_map", requests[1])
+        self.assertEqual(planner.last_diagnostics["graph_spatial_frame"], "uav_heading")
+
+    def test_inspected_graph_falls_back_to_world_frame_without_heading(self):
+        requests = []
+        responses = iter(['{"skill":"inspect_global_graph"}', '{"skill":"reobserve_scan"}'])
+        planner = JsonLLMPlanner(lambda payload: (requests.append(payload) or next(responses)),
+                                 egocentric_graph=True)
+        view = GlobalMapMemory().view(graph_with("chair"), [0, 0, 2], "find chair")
+        planner.set_observation({"state": {"orientation": [0, 0, 0, 0]}})
+        planner.choose("find chair", view)
+        planner.choose("find chair", view)
+        self.assertEqual(requests[1]["map"]["objects"][0]["position_m"], [10., 0., 2.])
+        self.assertNotIn("spatial_frame", requests[1]["map"])
+        self.assertEqual(planner.last_diagnostics["graph_spatial_frame"], "world_missing_heading")
+
     def test_graph_followup_rejects_repeated_inspection_and_keeps_summary_bounded(self):
         nodes = [
             {"node_id": f"node_{index}", "label": "object",

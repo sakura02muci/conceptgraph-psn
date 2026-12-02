@@ -59,6 +59,7 @@ class LocalFreeSpaceMap:
         position: Sequence[float],
         yaw: float,
         camera_offsets_body: Optional[Sequence[Sequence[float]]] = None,
+        *, preserve_layer: bool = False,
     ) -> None:
         """Fuse Front/Left/Right rays and Down-camera vertical clearance.
 
@@ -71,7 +72,7 @@ class LocalFreeSpaceMap:
         """
         origin = np.asarray(position, dtype=np.float64)
         # Occupancy is a slice at flight height, not an infinitely tall wall.
-        if self.flight_level_m is not None and abs(origin[2] - self.flight_level_m) > .2:
+        if not preserve_layer and self.flight_level_m is not None and abs(origin[2] - self.flight_level_m) > .2:
             self.reset()
         self.flight_level_m = float(origin[2])
         self.recent_occupied_hits.clear()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import time
 import base64
@@ -15,6 +16,7 @@ from PIL import Image
 from .skills import default_skills
 
 from .map_memory import MapView
+from .motion import yaw_from_quaternion_xyzw
 from psn_uav.model_client import ModelRequestError
 from .navigation_map import render_navigation_map
 
@@ -82,11 +84,14 @@ class JsonLLMPlanner(_PlannerResponse):
 
     def __init__(self, request: Callable[[Mapping[str, Any]], str], *,
                  graph_cooldown_actions: int = 6,
-                 allow_global_graph: bool = True):
+                 allow_global_graph: bool = True,
+                 egocentric_graph: bool = False, layered_grid=None):
         if graph_cooldown_actions < 0:
             raise ValueError("graph_cooldown_actions must be non-negative")
         self.request = request
         self.allow_global_graph = bool(allow_global_graph)
+        self.egocentric_graph = egocentric_graph
+        self.layered_grid = layered_grid
         self.last_diagnostics: dict[str, Any] = {}
         self.observation: Mapping[str, Any] | None = None
         # ``inspect_global_graph`` is an explicit, auditable tool skill.  The
@@ -182,8 +187,24 @@ class JsonLLMPlanner(_PlannerResponse):
         }
 
     @staticmethod
+    def _relative_location(point, pose, yaw) -> dict[str, Any]:
+        delta_x, delta_y, delta_down = (float(value) - origin for value, origin in zip(point, pose))
+        forward = math.cos(yaw) * delta_x + math.sin(yaw) * delta_y
+        right = -math.sin(yaw) * delta_x + math.cos(yaw) * delta_y
+        horizontal = math.hypot(forward, right)
+        return {
+            "forward_m": round(forward, 2),
+            "right_m": round(right, 2),
+            "up_m": round(-delta_down, 2),
+            "bearing_deg": round(math.degrees(math.atan2(right, forward)), 1) if horizontal > 1e-8 else None,
+            "horizontal_distance_m": round(horizontal, 2),
+            "distance_3d_m": round(math.hypot(horizontal, delta_down), 2),
+        }
+
+    @staticmethod
     def _compact_global_map(view: MapView, *, max_nodes: int = 40,
-                            max_edges: int = 80, max_regions: int = 16) -> dict[str, Any]:
+                            max_edges: int = 80, max_regions: int = 16,
+                            yaw: float | None = None) -> dict[str, Any]:
         """Return a bounded graph summary for an explicit graph inspection.
 
         The executor keeps the complete ConceptGraph.  The LLM only needs a
@@ -224,7 +245,8 @@ class JsonLLMPlanner(_PlannerResponse):
                 "id": str(node.get("node_id", "")),
                 "label": str(node.get("label", "unknown"))[:80],
                 "caption": str(node.get("caption", ""))[:80],
-                "position_m": [round(float(value), 2) for value in point[:3]],
+                **({"position_m": [round(float(value), 2) for value in point[:3]]} if yaw is None else
+                   {"relative_location": JsonLLMPlanner._relative_location(point[:3], view.pose, yaw)}),
                 "confidence": round(float(node.get("confidence", 0.0)), 3),
                 "observations": int(node.get("observations", 0)),
                 "target_candidate": str(node.get("node_id", "")) in target_ids,
@@ -244,6 +266,10 @@ class JsonLLMPlanner(_PlannerResponse):
             }
             record["labels"] = [str(label)[:40] for label in record.get("labels", [])[:6]]
             record["node_ids"] = [str(node_id) for node_id in region.get("node_ids", [])[:12]]
+            if yaw is not None and "waypoint" in record:
+                waypoint = record.pop("waypoint")
+                if len(waypoint) >= 3:
+                    record["relative_location"] = JsonLLMPlanner._relative_location(waypoint[:3], view.pose, yaw)
             regions.append(record)
 
         edges = []
@@ -263,7 +289,14 @@ class JsonLLMPlanner(_PlannerResponse):
                 break
 
         return {
-            "pose_m": [round(float(value), 2) for value in view.pose],
+            **({"pose_m": [round(float(value), 2) for value in view.pose]} if yaw is None else {
+                "spatial_frame": {
+                    "origin": "current UAV position",
+                    "axes": "forward and right are horizontal relative to current heading; up is vertical",
+                    "bearing_convention": "degrees from heading, positive right, negative left; null directly above or below",
+                    "navigation_map_frame": "separate top-down image in world X/Y",
+                },
+            }),
             "map_step": int(view.map_step),
             "scan_complete": bool(view.scan_complete),
             "active_target_id": view.active_target_id,
@@ -491,16 +524,45 @@ class JsonLLMPlanner(_PlannerResponse):
             # simulator observation. Online calls intentionally omit this.
             payload["map"] = self._compact_map(view)
             payload["navigation_map"] = render_navigation_map(view)
-        # Global map inspection is an explicit skill invocation. The full graph
+        # Global map inspection is an explicit skill invocation. The map summary
         # is sent on the next planner turn, so the executor can record the
         # inspection as a real skill instead of hiding it inside one request.
         if graph_followup:
-            payload["map"] = self._compact_global_map(view)
-            payload["navigation_map"] = render_navigation_map(view)
+            yaw = None
+            if self.egocentric_graph:
+                state = (self.observation or {}).get("state") or {}
+                try:
+                    yaw = yaw_from_quaternion_xyzw(state.get("orientation", state.get("quaternionr", [])))
+                except (TypeError, ValueError):
+                    pass
+                self.last_diagnostics["graph_spatial_frame"] = (
+                    "uav_heading" if yaw is not None else "world_missing_heading")
+            payload["map"] = self._compact_global_map(view, yaw=yaw)
+            if self.layered_grid is None:
+                payload["navigation_map"] = render_navigation_map(view)
+            else:
+                grid_image, table, audit = self.layered_grid.render(
+                    view, allowed_targets, allowed_regions, payload["map"]["objects"])
+                payload["navigation_map"] = grid_image
+                payload["grid_legend"] = table
+                self.last_diagnostics["grid_view"] = audit
             payload["tool_result"] = (
                 "The current global ConceptGraph is attached. Choose one allowed "
                 "navigation skill now."
             )
+            if yaw is not None:
+                payload["tool_result"] += (
+                    " Read objects and region waypoints in the UAV-relative frame described in spatial_frame."
+                    " A bearing or a near edge describes geometry only. Use the allowed IDs and the checked"
+                    " navigation options when selecting a skill."
+                )
+            if self.layered_grid is not None:
+                payload["tool_result"] += (
+                    " Read the height slices and grid_legend together. The teal area connects to the UAV"
+                    " in the current slice. A second slice shows observations at another height;"
+                    " vertical clearance requires independent depth checks. L markers are observed landmarks."
+                    " Copy a full ID from the allowed list."
+                )
         if previous_validation:
             payload["previous_validation_error"] = previous_validation
         raw = self.request(payload)
@@ -715,7 +777,8 @@ class RetryingPlanner:
                     "request": dict(getattr(getattr(self.primary, "request", None),
                                             "last_diagnostics", {}) or {}),
                 }
-                for key in ("target_shortlist", "camera_order", "candidate_crop_ids", "target_reference_attached"):
+                for key in ("target_shortlist", "camera_order", "candidate_crop_ids", "target_reference_attached",
+                            "graph_spatial_frame", "grid_view"):
                     if key in getattr(self.primary, "last_diagnostics", {}):
                         self.last_diagnostics[key] = self.primary.last_diagnostics[key]
                 return result
