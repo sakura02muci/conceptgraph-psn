@@ -45,7 +45,7 @@ for attempt in range(60):
 else:
     raise SystemExit("Simulator control server never opened the port")
 PY
-"$py" scripts/run_pilot_eval.py --python "$py" --manifest "$run_dir/worker_$worker.json" \
+"$py" scripts/run_pilot_eval.py --tuned-policy --python "$py" --manifest "$run_dir/worker_$worker.json" \
     --task-file "$run_dir/tasks.json" --output-dir "$run_dir/w$worker" --server-port "$port" \
     --gpu-id "$gpu" --device "cuda:$gpu" --sim-connect-timeout 90 --reuse-existing-scenes \
     --action-budget "${config[1]}" --max-decisions "${config[2]}" --model-outage-retries 1 \

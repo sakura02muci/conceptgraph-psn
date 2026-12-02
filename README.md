@@ -1,5 +1,27 @@
 # ConceptGraph-PSN
 
+## Skill and prompt evolution starting point
+
+This worktree defaults to the three-skill starting point for single episodes
+and manifest-based batches. The historical commands below use the tuned policy.
+Add `--tuned-policy` when running those commands with `run_sim_smoke.py` or
+`run_pilot_eval.py` in this worktree.
+
+```sh
+.venv-sim/bin/python scripts/run_sim_smoke.py --show-prompts
+.venv-sim/bin/python scripts/run_sim_smoke.py --task-file /path/to/tasks.json \
+  --task-id 90 --server-port 35000 --output experiments/seed/episode_90.json
+.venv-sim/bin/python scripts/run_pilot_eval.py --manifest /path/to/manifest.json \
+  --task-file /path/to/tasks.json --server-port 35000 --output-dir experiments/seed_batch
+```
+
+Live runs use a running AerialDojo scene server. Each task supplies a public
+description and reference image. The manifest contains a `task_ids` list.
+Both entry points default to 100 simulator actions and 100 planner decisions.
+Model requests and responses are archived per attempt under `model_trace/`
+with the exact encoded images stored by hash. Episode JSON records the parsed
+skill outcomes, executed actions and offline scores.
+
 One project contains the navigation policy, the UAV-ON ConceptGraph modules
 used by that policy, and the PSN OpenAI-compatible client. The project no
 longer imports Python source from sibling `UAV_ON` or `psn_uav_research`

@@ -94,7 +94,7 @@ def test_runner_explores_and_verifies_with_llm_only(monkeypatch, tmp_path, disti
                                       "pilot_run_configuration": {"llm_visual_grounding": True}}))
     output = tmp_path / "episode.json"
     extra_flags = ["--target-altitude-approach", "--vertical-search-skill"] if altitude_approach else []
-    monkeypatch.setattr(sys, "argv", ["run_sim_smoke.py", "--task-file", str(task), "--model-config", str(task),
+    monkeypatch.setattr(sys, "argv", ["run_sim_smoke.py", "--tuned-policy", "--task-file", str(task), "--model-config", str(task),
         "--provenance-json", str(provenance), "--output", str(output), "--first-step-skills",
         "--bounded-unknown-probes", "--adaptive-bootstrap-scan", "--max-actions", "10",
         "--max-decisions", "9" if distinct_view or altitude_approach else "2",

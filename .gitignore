@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 .venv-sim/
+/.venv-sim
 *.pth
 assets/*.part
 assets/.cache/

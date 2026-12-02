@@ -387,7 +387,11 @@ def _llm_client(config_path: Path, *, online_reward_feedback_enabled: bool = Tru
 
 
 def main() -> None:
+    if "--tuned-policy" not in sys.argv:
+        from cgpsn.seed_runner import main as run_seed
+        return run_seed()
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tuned-policy", action="store_true")
     parser.add_argument("--execution-aware-skills", action="store_true",
                         help="opt-in v8: route-aligned body-axis motion, intermediate goals and no-op guard")
     parser.add_argument("--grounded-descent-moves", type=int, default=0,

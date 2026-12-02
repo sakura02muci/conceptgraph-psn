@@ -179,19 +179,26 @@ def main() -> int:
     parser.add_argument("--task-file", type=Path, default=DEFAULT_TASKS)
     parser.add_argument("--python", type=Path, default=DEFAULT_RUNNER_PYTHON)
     parser.add_argument("--model-config", type=Path, default=ROOT / "configs/model.local.json")
-    add_simulation_options(parser)
+    tuned = "--tuned-policy" in sys.argv
+    parser.add_argument("--tuned-policy", action="store_true", help="run the historical tuned policy")
+    if tuned:
+        add_simulation_options(parser)
+    else:
+        from cgpsn.seed_runner import add_seed_options
+        add_seed_options(parser)
     parser.add_argument("--action-budget", type=int, default=100)
     parser.add_argument("--model-outage-retries", type=int, default=0,
                         help="bounded fresh attempts after model transport interrupts an episode")
-    parser.add_argument(
-        "--vertical-probe-moves", type=int,
-        help="override bounded vertical confirmation probes; 0 disables them",
-    )
-    parser.add_argument("--output-dir", type=Path, default=ROOT / "experiments/pilot100_20261022")
+    if tuned:
+        parser.add_argument("--vertical-probe-moves", type=int,
+                            help="override bounded vertical confirmation probes; 0 disables them")
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "experiments" / ("pilot100_20261022" if tuned else "seed_pilot"))
     parser.add_argument("--rerun", action="store_true", help="rerun IDs even if a result already exists")
-    parser.add_argument("--online-hf", action="store_true", help="allow Hugging Face network access")
+    if tuned:
+        parser.add_argument("--online-hf", action="store_true", help="allow Hugging Face network access")
     args = parser.parse_args()
-    validate_llm_visual_grounding(parser, args)
+    if tuned:
+        validate_llm_visual_grounding(parser, args)
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     task_ids = [str(value) for value in manifest["task_ids"]]
@@ -204,51 +211,52 @@ def main() -> int:
         raise SystemExit(f"manifest IDs missing from task file: {', '.join(missing)}")
     if args.action_budget <= 0 or args.max_decisions <= 0:
         raise SystemExit("action budget and max decisions must be positive")
-    if not 0 <= args.model_outage_retries <= 3:
-        raise SystemExit("--model-outage-retries must be in [0, 3]")
-    if not 0.0 <= args.collision_penalty <= 1.0:
-        raise SystemExit("--collision-penalty must be in [0, 1]")
     if args.sim_connect_timeout <= 0:
         raise SystemExit("--sim-connect-timeout must be positive")
-    if not 0 <= args.max_reobservations <= 12:
-        raise SystemExit("--max-reobservations must be in [0, 12]")
-    if not 0.0 < args.confirm_max_forward_step <= 1.0:
-        raise SystemExit("--confirm-max-forward-step must be in (0, 1]")
-    if not 0.0 < args.weak_confirm_max_forward_step <= 1.0:
-        raise SystemExit("--weak-confirm-max-forward-step must be in (0, 1]")
-    if not 0.0 <= args.explore_clearance_reserve <= 10.0:
-        raise SystemExit("--explore-clearance-reserve must be in [0, 10]")
-    if not 0.0 <= args.confirm_clearance_reserve <= 10.0:
-        raise SystemExit("--confirm-clearance-reserve must be in [0, 10]")
-    if not 0.0 <= args.vertical_clearance_reserve <= 10.0:
-        raise SystemExit("--vertical-clearance-reserve must be in [0, 10]")
-    if not 0.0 < args.vertical_max_step <= 0.5:
-        raise SystemExit("--vertical-max-step must be in (0, 0.5]")
-    if not 0.0 < args.max_exploration_distance <= 100.0:
-        raise SystemExit("--max-exploration-distance must be in (0, 100]")
-    if args.min_confirm_observations < 1:
-        raise SystemExit("--min-confirm-observations must be positive")
-    if not 0.0 <= args.single_view_confirm_confidence <= 1.0:
-        raise SystemExit("--single-view-confirm-confidence must be in [0, 1]")
-    if not 0.1 <= args.local_map_resolution <= 2.0:
-        raise SystemExit("--local-map-resolution must be in [0.1, 2]")
-    if not 1.0 <= args.local_map_max_range <= 65.0:
-        raise SystemExit("--local-map-max-range must be in [1, 65]")
-    if not 0.1 <= args.local_map_body_radius <= 3.0:
-        raise SystemExit("--local-map-body-radius must be in [0.1, 3]")
-    if not 0.1 <= args.sweep_body_radius <= 3.0:
-        raise SystemExit("--sweep-body-radius must be in [0.1, 3]")
-    if not .1 <= args.horizontal_body_half_height <= 1.0:
-        raise SystemExit("--horizontal-body-half-height must be in [0.1, 1]")
-    if not 0.1 <= args.local_map_max_snap <= 10.0:
-        raise SystemExit("--local-map-max-snap must be in [0.1, 10]")
-    if not 0.5 <= args.local_map_max_path <= 50.0:
-        raise SystemExit("--local-map-max-path must be in [0.5, 50]")
+    if not 0 <= args.model_outage_retries <= 3:
+        raise SystemExit("--model-outage-retries must be in [0, 3]")
+    if tuned:
+        if not 0.0 <= args.collision_penalty <= 1.0:
+            raise SystemExit("--collision-penalty must be in [0, 1]")
+        if not 0 <= args.max_reobservations <= 12:
+            raise SystemExit("--max-reobservations must be in [0, 12]")
+        if not 0.0 < args.confirm_max_forward_step <= 1.0:
+            raise SystemExit("--confirm-max-forward-step must be in (0, 1]")
+        if not 0.0 < args.weak_confirm_max_forward_step <= 1.0:
+            raise SystemExit("--weak-confirm-max-forward-step must be in (0, 1]")
+        if not 0.0 <= args.explore_clearance_reserve <= 10.0:
+            raise SystemExit("--explore-clearance-reserve must be in [0, 10]")
+        if not 0.0 <= args.confirm_clearance_reserve <= 10.0:
+            raise SystemExit("--confirm-clearance-reserve must be in [0, 10]")
+        if not 0.0 <= args.vertical_clearance_reserve <= 10.0:
+            raise SystemExit("--vertical-clearance-reserve must be in [0, 10]")
+        if not 0.0 < args.vertical_max_step <= 0.5:
+            raise SystemExit("--vertical-max-step must be in (0, 0.5]")
+        if not 0.0 < args.max_exploration_distance <= 100.0:
+            raise SystemExit("--max-exploration-distance must be in (0, 100]")
+        if args.min_confirm_observations < 1:
+            raise SystemExit("--min-confirm-observations must be positive")
+        if not 0.0 <= args.single_view_confirm_confidence <= 1.0:
+            raise SystemExit("--single-view-confirm-confidence must be in [0, 1]")
+        if not 0.1 <= args.local_map_resolution <= 2.0:
+            raise SystemExit("--local-map-resolution must be in [0.1, 2]")
+        if not 1.0 <= args.local_map_max_range <= 65.0:
+            raise SystemExit("--local-map-max-range must be in [1, 65]")
+        if not 0.1 <= args.local_map_body_radius <= 3.0:
+            raise SystemExit("--local-map-body-radius must be in [0.1, 3]")
+        if not 0.1 <= args.sweep_body_radius <= 3.0:
+            raise SystemExit("--sweep-body-radius must be in [0.1, 3]")
+        if not .1 <= args.horizontal_body_half_height <= 1.0:
+            raise SystemExit("--horizontal-body-half-height must be in [0.1, 1]")
+        if not 0.1 <= args.local_map_max_snap <= 10.0:
+            raise SystemExit("--local-map-max-snap must be in [0.1, 10]")
+        if not 0.5 <= args.local_map_max_path <= 50.0:
+            raise SystemExit("--local-map-max-path must be in [0.5, 50]")
     if not args.python.is_file():
         raise SystemExit(f"runner Python does not exist: {args.python}")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    provenance = (collect_run_provenance(ROOT, use_detector=False) if args.llm_visual_grounding
+    provenance = (collect_run_provenance(ROOT, use_detector=False) if not tuned or args.llm_visual_grounding
                   else collect_run_provenance(ROOT))
     provenance_path = args.output_dir / "run_provenance.json"
     run_configuration = {
@@ -260,56 +268,60 @@ def main() -> int:
         "action_budget_per_episode": args.action_budget,
         "max_decisions": args.max_decisions,
         "model_outage_retries": args.model_outage_retries,
-        "collision_penalty": args.collision_penalty,
-        "online_reward_feedback_enabled": not args.disable_online_reward_feedback,
+        **({"policy": "evolution_seed"} if not tuned else {}),
         "server_port": args.server_port,
         "gpu_id": args.gpu_id,
         "sim_connect_timeout": args.sim_connect_timeout,
         "reuse_existing_scenes": args.reuse_existing_scenes,
-        "device": args.device,
-        "use_target_image": args.use_target_image,
         "target_image_root": str(args.target_image_root.resolve()),
-        "target_clip_root": str(args.target_clip_root.resolve()),
         **provenance,
-        "multiview_observation": args.multiview_observation,
-        "multiview_detection": args.multiview_detection,
-        "vertical_probe_moves": args.vertical_probe_moves,
-        "max_reobservations": args.max_reobservations,
-        "disable_horizontal_depth_gate": args.disable_horizontal_depth_gate,
-        "disable_sweep_guard": args.disable_sweep_guard,
-        "bounded_unknown_probes": args.bounded_unknown_probes,
-        "no_graph_memory": args.no_graph_memory,
-        **({"egocentric_graph": True} if args.egocentric_graph else {}),
-        **({"layered_grid": True} if args.layered_grid else {}),
-        "first_step_skills": args.first_step_skills,
-        **({"first_step_max_m": args.first_step_max_m} if args.first_step_max_m != .25 else {}),
-        **({"llm_visual_grounding": True, "llm_confirmation": "verify_before_approach",
-            "capture_grounding_views": args.capture_grounding_views,
-            "adaptive_grounding_down": args.adaptive_grounding_down,
-            "target_reacquisition": args.target_reacquisition} if args.llm_visual_grounding else {}),
-        **({"target_altitude_approach": True} if args.target_altitude_approach else {}),
-        "vertical_search_skill": args.vertical_search_skill,
-        "progress_recovery_skill": args.progress_recovery_skill,
-        "up_camera": args.up_camera,
-        "active_stop": args.active_stop,
-        "adaptive_bootstrap_scan": args.adaptive_bootstrap_scan,
-        "confirm_max_forward_step_m": args.confirm_max_forward_step,
-        "weak_confirm_max_forward_step_m": args.weak_confirm_max_forward_step,
-        "explore_clearance_reserve_m": args.explore_clearance_reserve,
-        "confirm_clearance_reserve_m": args.confirm_clearance_reserve,
-        "vertical_clearance_reserve_m": args.vertical_clearance_reserve,
-        "vertical_max_step_m": args.vertical_max_step,
-        "max_exploration_distance_m": args.max_exploration_distance,
-        "min_confirm_observations": args.min_confirm_observations,
-        "single_view_confirm_confidence": args.single_view_confirm_confidence,
-        "local_map_resolution_m": args.local_map_resolution,
-        "local_map_max_range_m": args.local_map_max_range,
-        "local_map_body_radius_m": args.local_map_body_radius,
-        "sweep_body_radius_m": args.sweep_body_radius,
-        "horizontal_body_half_height_m": args.horizontal_body_half_height,
-        "local_map_max_snap_m": args.local_map_max_snap,
-        "local_map_max_path_m": args.local_map_max_path,
     }
+    if tuned:
+        run_configuration.update({
+            "collision_penalty": args.collision_penalty,
+            "online_reward_feedback_enabled": not args.disable_online_reward_feedback,
+            "device": args.device,
+            "use_target_image": args.use_target_image,
+            "target_clip_root": str(args.target_clip_root.resolve()),
+            "multiview_observation": args.multiview_observation,
+            "multiview_detection": args.multiview_detection,
+            "vertical_probe_moves": args.vertical_probe_moves,
+            "max_reobservations": args.max_reobservations,
+            "disable_horizontal_depth_gate": args.disable_horizontal_depth_gate,
+            "disable_sweep_guard": args.disable_sweep_guard,
+            "bounded_unknown_probes": args.bounded_unknown_probes,
+            "no_graph_memory": args.no_graph_memory,
+            **({"egocentric_graph": True} if args.egocentric_graph else {}),
+            **({"layered_grid": True} if args.layered_grid else {}),
+            "first_step_skills": args.first_step_skills,
+            **({"first_step_max_m": args.first_step_max_m} if args.first_step_max_m != .25 else {}),
+            **({"llm_visual_grounding": True, "llm_confirmation": "verify_before_approach",
+                "capture_grounding_views": args.capture_grounding_views,
+                "adaptive_grounding_down": args.adaptive_grounding_down,
+                "target_reacquisition": args.target_reacquisition} if args.llm_visual_grounding else {}),
+            **({"target_altitude_approach": True} if args.target_altitude_approach else {}),
+            "vertical_search_skill": args.vertical_search_skill,
+            "progress_recovery_skill": args.progress_recovery_skill,
+            "up_camera": args.up_camera,
+            "active_stop": args.active_stop,
+            "adaptive_bootstrap_scan": args.adaptive_bootstrap_scan,
+            "confirm_max_forward_step_m": args.confirm_max_forward_step,
+            "weak_confirm_max_forward_step_m": args.weak_confirm_max_forward_step,
+            "explore_clearance_reserve_m": args.explore_clearance_reserve,
+            "confirm_clearance_reserve_m": args.confirm_clearance_reserve,
+            "vertical_clearance_reserve_m": args.vertical_clearance_reserve,
+            "vertical_max_step_m": args.vertical_max_step,
+            "max_exploration_distance_m": args.max_exploration_distance,
+            "min_confirm_observations": args.min_confirm_observations,
+            "single_view_confirm_confidence": args.single_view_confirm_confidence,
+            "local_map_resolution_m": args.local_map_resolution,
+            "local_map_max_range_m": args.local_map_max_range,
+            "local_map_body_radius_m": args.local_map_body_radius,
+            "sweep_body_radius_m": args.sweep_body_radius,
+            "horizontal_body_half_height_m": args.horizontal_body_half_height,
+            "local_map_max_snap_m": args.local_map_max_snap,
+            "local_map_max_path_m": args.local_map_max_path,
+        })
     provenance_path.write_text(json.dumps({
         **provenance, "pilot_run_configuration": run_configuration,
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -345,62 +357,67 @@ def main() -> int:
             str(args.python), str(RUNNER),
             "--task-file", str(args.task_file), "--task-id", task_id,
             "--model-config", str(args.model_config),
-            "--scene-config", provenance["scene_config_path"],
             "--provenance-json", str(provenance_path),
-            "--manifest-sha256", run_configuration["manifest_sha256"],
             "--server-port", str(args.server_port), "--gpu-id", str(args.gpu_id),
             "--sim-connect-timeout", str(args.sim_connect_timeout),
             *( ["--reuse-existing-scenes"] if args.reuse_existing_scenes else [] ),
             "--max-actions", str(args.action_budget), "--max-decisions", str(args.max_decisions),
-            "--collision-penalty", str(args.collision_penalty),
-            *( ["--disable-online-reward-feedback"] if args.disable_online_reward_feedback else [] ),
-            "--confirm-max-forward-step", str(args.confirm_max_forward_step),
-            "--weak-confirm-max-forward-step", str(args.weak_confirm_max_forward_step),
-            "--explore-clearance-reserve", str(args.explore_clearance_reserve),
-            "--confirm-clearance-reserve", str(args.confirm_clearance_reserve),
-            "--vertical-clearance-reserve", str(args.vertical_clearance_reserve),
-            "--vertical-max-step", str(args.vertical_max_step),
-            "--max-exploration-distance", str(args.max_exploration_distance),
-            "--min-confirm-observations", str(args.min_confirm_observations),
-            "--single-view-confirm-confidence", str(args.single_view_confirm_confidence),
-            "--local-map-resolution", str(args.local_map_resolution),
-            "--local-map-max-range", str(args.local_map_max_range),
-            "--local-map-body-radius", str(args.local_map_body_radius),
-            "--sweep-body-radius", str(args.sweep_body_radius),
-            "--horizontal-body-half-height", str(args.horizontal_body_half_height),
-            "--local-map-max-snap", str(args.local_map_max_snap),
-            "--local-map-max-path", str(args.local_map_max_path),
-            "--device", args.device,
-            *( ["--use-target-image", "--target-image-root", str(args.target_image_root),
-                "--target-clip-root", str(args.target_clip_root)]
-               if args.use_target_image else [] ),
-            *( ["--multiview-observation"] if args.multiview_observation else [] ),
-            *( ["--multiview-detection"] if args.multiview_detection else [] ),
-            *( ["--vertical-probe-moves", str(args.vertical_probe_moves)]
-               if args.vertical_probe_moves is not None else [] ),
-            "--max-reobservations", str(args.max_reobservations),
-            *( ["--disable-horizontal-depth-gate"] if args.disable_horizontal_depth_gate else [] ),
-            *( ["--disable-sweep-guard"] if args.disable_sweep_guard else [] ),
-            *( ["--bounded-unknown-probes"] if args.bounded_unknown_probes else [] ),
-            *( ["--no-graph-memory"] if args.no_graph_memory else [] ),
-            *(["--egocentric-graph"] if args.egocentric_graph else []),
-            *(["--layered-grid"] if args.layered_grid else []),
-            *(["--first-step-skills"] if args.first_step_skills else []),
-            "--first-step-max-m", str(args.first_step_max_m),
-            *(["--llm-visual-grounding"] if args.llm_visual_grounding else []),
-            *(["--adaptive-grounding-down"] if args.adaptive_grounding_down else []),
-            *(["--target-reacquisition"] if args.target_reacquisition else []),
-            *(["--target-altitude-approach"] if args.target_altitude_approach else []),
-            *(["--capture-grounding-views", str(args.capture_grounding_views)] if args.capture_grounding_views else []),
-            *(["--vertical-search-skill"] if args.vertical_search_skill else []),
-            *(["--progress-recovery-skill"] if args.progress_recovery_skill else []),
-            *(["--up-camera"] if args.up_camera else []),
-            *(["--active-stop"] if args.active_stop else []),
-            *( ["--adaptive-bootstrap-scan"] if args.adaptive_bootstrap_scan else [] ),
-            "--output", str(result_path),
         ]
+        if tuned:
+            command.extend([
+                "--tuned-policy", "--scene-config", provenance["scene_config_path"],
+                "--manifest-sha256", run_configuration["manifest_sha256"],
+                "--collision-penalty", str(args.collision_penalty),
+                *( ["--disable-online-reward-feedback"] if args.disable_online_reward_feedback else [] ),
+                "--confirm-max-forward-step", str(args.confirm_max_forward_step),
+                "--weak-confirm-max-forward-step", str(args.weak_confirm_max_forward_step),
+                "--explore-clearance-reserve", str(args.explore_clearance_reserve),
+                "--confirm-clearance-reserve", str(args.confirm_clearance_reserve),
+                "--vertical-clearance-reserve", str(args.vertical_clearance_reserve),
+                "--vertical-max-step", str(args.vertical_max_step),
+                "--max-exploration-distance", str(args.max_exploration_distance),
+                "--min-confirm-observations", str(args.min_confirm_observations),
+                "--single-view-confirm-confidence", str(args.single_view_confirm_confidence),
+                "--local-map-resolution", str(args.local_map_resolution),
+                "--local-map-max-range", str(args.local_map_max_range),
+                "--local-map-body-radius", str(args.local_map_body_radius),
+                "--sweep-body-radius", str(args.sweep_body_radius),
+                "--horizontal-body-half-height", str(args.horizontal_body_half_height),
+                "--local-map-max-snap", str(args.local_map_max_snap),
+                "--local-map-max-path", str(args.local_map_max_path),
+                "--device", args.device,
+                *( ["--use-target-image", "--target-image-root", str(args.target_image_root),
+                    "--target-clip-root", str(args.target_clip_root)]
+                   if args.use_target_image else [] ),
+                *( ["--multiview-observation"] if args.multiview_observation else [] ),
+                *( ["--multiview-detection"] if args.multiview_detection else [] ),
+                *( ["--vertical-probe-moves", str(args.vertical_probe_moves)]
+                   if args.vertical_probe_moves is not None else [] ),
+                "--max-reobservations", str(args.max_reobservations),
+                *( ["--disable-horizontal-depth-gate"] if args.disable_horizontal_depth_gate else [] ),
+                *( ["--disable-sweep-guard"] if args.disable_sweep_guard else [] ),
+                *( ["--bounded-unknown-probes"] if args.bounded_unknown_probes else [] ),
+                *( ["--no-graph-memory"] if args.no_graph_memory else [] ),
+                *(["--egocentric-graph"] if args.egocentric_graph else []),
+                *(["--layered-grid"] if args.layered_grid else []),
+                *(["--first-step-skills"] if args.first_step_skills else []),
+                "--first-step-max-m", str(args.first_step_max_m),
+                *(["--llm-visual-grounding"] if args.llm_visual_grounding else []),
+                *(["--adaptive-grounding-down"] if args.adaptive_grounding_down else []),
+                *(["--target-reacquisition"] if args.target_reacquisition else []),
+                *(["--target-altitude-approach"] if args.target_altitude_approach else []),
+                *(["--capture-grounding-views", str(args.capture_grounding_views)] if args.capture_grounding_views else []),
+                *(["--vertical-search-skill"] if args.vertical_search_skill else []),
+                *(["--progress-recovery-skill"] if args.progress_recovery_skill else []),
+                *(["--up-camera"] if args.up_camera else []),
+                *(["--active-stop"] if args.active_stop else []),
+                *( ["--adaptive-bootstrap-scan"] if args.adaptive_bootstrap_scan else [] ),
+            ])
+        else:
+            command.extend(["--target-image-root", str(args.target_image_root)])
+        command.extend(["--output", str(result_path)])
         env = os.environ.copy()
-        if not args.online_hf:
+        if tuned and not args.online_hf:
             env.setdefault("HF_HUB_OFFLINE", "1")
             env.setdefault("TRANSFORMERS_OFFLINE", "1")
         started = time.monotonic()
@@ -455,31 +472,32 @@ def main() -> int:
     summary["manifest"] = str(args.manifest)
     summary["model_config"] = str(args.model_config)
     summary["results_directory"] = str(args.output_dir)
-    summary["confirm_max_forward_step_m"] = args.confirm_max_forward_step
-    summary["weak_confirm_max_forward_step_m"] = args.weak_confirm_max_forward_step
-    summary["explore_clearance_reserve_m"] = args.explore_clearance_reserve
-    summary["confirm_clearance_reserve_m"] = args.confirm_clearance_reserve
-    summary["vertical_clearance_reserve_m"] = args.vertical_clearance_reserve
-    summary["vertical_max_step_m"] = args.vertical_max_step
-    summary["max_exploration_distance_m"] = args.max_exploration_distance
-    summary["min_confirm_observations"] = args.min_confirm_observations
-    summary["single_view_confirm_confidence"] = args.single_view_confirm_confidence
-    summary["local_map_resolution_m"] = args.local_map_resolution
-    summary["local_map_max_range_m"] = args.local_map_max_range
-    summary["local_map_body_radius_m"] = args.local_map_body_radius
-    summary["sweep_body_radius_m"] = args.sweep_body_radius
-    summary["local_map_max_snap_m"] = args.local_map_max_snap
-    summary["local_map_max_path_m"] = args.local_map_max_path
-    summary["multiview_observation"] = args.multiview_observation
-    summary["multiview_detection"] = args.multiview_detection
-    summary["vertical_probe_moves"] = args.vertical_probe_moves
-    summary["max_reobservations"] = args.max_reobservations
-    summary["disable_horizontal_depth_gate"] = args.disable_horizontal_depth_gate
-    summary["disable_sweep_guard"] = args.disable_sweep_guard
-    summary["bounded_unknown_probes"] = args.bounded_unknown_probes
-    summary["use_target_image"] = args.use_target_image
-    summary["target_image_root"] = str(args.target_image_root)
-    summary["target_clip_root"] = str(args.target_clip_root)
+    if tuned:
+        summary["confirm_max_forward_step_m"] = args.confirm_max_forward_step
+        summary["weak_confirm_max_forward_step_m"] = args.weak_confirm_max_forward_step
+        summary["explore_clearance_reserve_m"] = args.explore_clearance_reserve
+        summary["confirm_clearance_reserve_m"] = args.confirm_clearance_reserve
+        summary["vertical_clearance_reserve_m"] = args.vertical_clearance_reserve
+        summary["vertical_max_step_m"] = args.vertical_max_step
+        summary["max_exploration_distance_m"] = args.max_exploration_distance
+        summary["min_confirm_observations"] = args.min_confirm_observations
+        summary["single_view_confirm_confidence"] = args.single_view_confirm_confidence
+        summary["local_map_resolution_m"] = args.local_map_resolution
+        summary["local_map_max_range_m"] = args.local_map_max_range
+        summary["local_map_body_radius_m"] = args.local_map_body_radius
+        summary["sweep_body_radius_m"] = args.sweep_body_radius
+        summary["local_map_max_snap_m"] = args.local_map_max_snap
+        summary["local_map_max_path_m"] = args.local_map_max_path
+        summary["multiview_observation"] = args.multiview_observation
+        summary["multiview_detection"] = args.multiview_detection
+        summary["vertical_probe_moves"] = args.vertical_probe_moves
+        summary["max_reobservations"] = args.max_reobservations
+        summary["disable_horizontal_depth_gate"] = args.disable_horizontal_depth_gate
+        summary["disable_sweep_guard"] = args.disable_sweep_guard
+        summary["bounded_unknown_probes"] = args.bounded_unknown_probes
+        summary["use_target_image"] = args.use_target_image
+        summary["target_image_root"] = str(args.target_image_root)
+        summary["target_clip_root"] = str(args.target_clip_root)
     summary["run_configuration"] = run_configuration
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
                             encoding="utf-8")

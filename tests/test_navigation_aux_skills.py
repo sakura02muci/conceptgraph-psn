@@ -81,7 +81,7 @@ def episode(monkeypatch, tmp_path):
         provenance = tmp_path / "provenance.json"
         provenance.write_text(json.dumps({"scene_config_path": str(task),
                                          "scene_config_sha256": runner.sha256_file(task)}))
-        monkeypatch.setattr(sys, "argv", ["run_sim_smoke.py", "--task-file", str(task),
+        monkeypatch.setattr(sys, "argv", ["run_sim_smoke.py", "--tuned-policy", "--task-file", str(task),
             "--model-config", str(task), "--provenance-json", str(provenance),
             "--output", str(path), "--first-step-skills", "--bounded-unknown-probes",
             "--adaptive-bootstrap-scan", "--max-actions", str(budget), "--max-decisions", "5",
